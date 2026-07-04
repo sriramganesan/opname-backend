@@ -1,0 +1,18 @@
+{
+  "name": "opname-backend",
+  "version": "1.0.0",
+  "description": "Opname AI Receptionist — backend for NL pilot",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.24.0",
+    "@supabase/supabase-js": "^2.43.0",
+    "@fastify/websocket": "^10.0.1",
+    "fastify": "^4.27.0",
+    "twilio": "^5.2.0",
+    "dotenv": "^16.4.5"
+  }
+}
