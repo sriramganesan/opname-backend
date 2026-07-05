@@ -67,6 +67,7 @@ app.post('/voice', async (req, reply) => {
     `Waarmee kan ik u helpen?`;
 
   const twiml = `<?xml version="1.0" encoding="UTF-8"?>
+const twiml = `<?xml version="1.0" encoding="UTF-8"?>
 <Response>
   <Connect>
     <ConversationRelay
@@ -75,8 +76,8 @@ app.post('/voice', async (req, reply) => {
       transcriptionProvider="deepgram"
       speechModel="nova-3-general"
       language="nl-NL"
-      ttsProvider="ElevenLabs"
-      voice="Rachel"
+      ttsProvider="google"
+      voice="nl-NL-Standard-D"
     />
   </Connect>
 </Response>`;
