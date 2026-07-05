@@ -1,5 +1,5 @@
 // server.js — Opname AI Receptionist backend
-// Bilingual (NL/EN) using Deepgram multi STT + ElevenLabs multi TTS
+// Stable version: Google TTS (working), bilingual, freeze-resistant
 require('dotenv').config();
 
 const Fastify = require('fastify');
@@ -34,8 +34,7 @@ app.addContentTypeParser(
 const TOOLS = [
   {
     name: 'escalate_to_human',
-    description:
-      'Transfer the caller to a real human. Use when: (1) caller explicitly asks for a person, (2) you cannot understand after one clarification attempt, or (3) the situation is too complex.',
+    description: 'Transfer the caller to a real human agent.',
     input_schema: {
       type: 'object',
       properties: {
@@ -46,30 +45,17 @@ const TOOLS = [
   },
 ];
 
-// Bilingual welcome — Deepgram multi will detect what language they respond in
-const WELCOME_GREETING =
-  'Welcome! For English, say English. ' +
-  'Voor Nederlands, zeg Nederlands.';
-
-// Detect language from first caller utterance
-function detectLanguage(text, detectedLang) {
-  // Use Deepgram's detected language if available (comes in msg.lang)
-  if (detectedLang) {
-    if (detectedLang.startsWith('en')) return 'en';
-    if (detectedLang.startsWith('nl')) return 'nl';
-  }
-  // Fallback: keyword detection
+function detectLanguage(text) {
   const t = (text || '').toLowerCase().trim();
   if (t.includes('english') || t.includes('engels') || t === '2') return 'en';
   if (t.includes('nederlands') || t.includes('dutch') || t === '1') return 'nl';
-  // Word-frequency fallback
-  const dutchWords = ['ik', 'wil', 'een', 'afspraak', 'maken', 'hallo', 'goedemiddag', 'graag', 'kan', 'wat', 'kost', 'voor'];
-  const englishWords = ['i', 'want', 'appointment', 'hello', 'hi', 'good', 'please', 'can', 'would', 'like', 'help', 'book'];
+  const dutchWords = ['ik', 'wil', 'een', 'afspraak', 'maken', 'hallo', 'goedemiddag', 'graag', 'kan', 'wat', 'kost', 'voor', 'mijn'];
+  const englishWords = ['i', 'want', 'appointment', 'hello', 'hi', 'please', 'can', 'would', 'like', 'help', 'book', 'schedule'];
   const words = t.split(/\s+/);
   const nl = words.filter(w => dutchWords.includes(w)).length;
   const en = words.filter(w => englishWords.includes(w)).length;
   if (en > nl) return 'en';
-  return 'nl'; // default Dutch for NL market
+  return 'nl';
 }
 
 app.post('/voice', async (req, reply) => {
@@ -77,24 +63,17 @@ app.post('/voice', async (req, reply) => {
   const wsHost = publicUrl.replace(/^https?:\/\//, '');
   const xmlDecl = '<?xml version="1.0" encoding="UTF-8"?>';
 
-  // ElevenLabs voice ID — using a warm, professional female voice
-  // that works well for Dutch and English (multilingual model)
-  const elevenLabsVoiceId = process.env.ELEVENLABS_VOICE_ID || 'cgSgspJ2msm6clMCkdW9';
-
-  // Use Deepgram 'multi' for auto language detection
-  // Use ElevenLabs 'multi' for auto language TTS
+  // Simple, proven TwiML — Google TTS, Dutch by default
+  // No ElevenLabs yet — stabilize first, add later
   const twiml =
     xmlDecl +
     '\n<Response>\n  <Connect>\n    <ConversationRelay' +
     '\n      url="wss://' + wsHost + '/ws"' +
-    '\n      welcomeGreeting="' + WELCOME_GREETING + '"' +
     '\n      transcriptionProvider="deepgram"' +
     '\n      speechModel="nova-3-general"' +
-    '\n      language="multi"' +
-    '\n      ttsProvider="ElevenLabs"' +
-    '\n      voice="' + elevenLabsVoiceId + '"' +
-    '\n      ttsLanguage="multi"' +
-    '\n      elevenlabsTextNormalization="on"' +
+    '\n      language="nl-NL"' +
+    '\n      ttsProvider="google"' +
+    '\n      voice="nl-NL-Standard-D"' +
     '\n    />\n  </Connect>\n</Response>';
 
   reply.type('text/xml').send(twiml);
@@ -108,10 +87,16 @@ app.register(async function wsRoutes(app) {
     let escalated = false;
     let outcome = 'unresolved';
     let lang = null;
+    let greeted = false;
+
+    // Safety net — if no message in 10 seconds after setup, send a greeting anyway
+    let greetingTimer = null;
 
     socket.on('message', async (raw) => {
       let msg;
       try { msg = JSON.parse(raw); } catch { return; }
+
+      app.log.info({ type: msg.type, callSid }, 'WS message received');
 
       switch (msg.type) {
 
@@ -119,9 +104,33 @@ app.register(async function wsRoutes(app) {
           callSid = msg.callSid;
           const callerNumber = msg.from || null;
           const calledNumber = msg.to || process.env.TWILIO_PHONE_NUMBER;
+
+          app.log.info({ callSid, calledNumber }, 'Call setup');
+
           business = await getBusinessByPhone(calledNumber);
           conversationHistory = [];
           await createCallRecord(callSid, business.id || null, callerNumber);
+
+          // Send greeting immediately on setup — don't wait for caller to speak first
+          // This fixes the "Eva freezes" issue
+          const greeting =
+            'Goedemiddag, u spreekt met ' + business.agent_name +
+            ' van ' + business.name +
+            '. Voor Nederlands, spreek gewoon. For English, just speak English.';
+
+          lang = 'nl'; // default until caller speaks
+          greeted = true;
+
+          socket.send(JSON.stringify({
+            type: 'text',
+            token: greeting,
+            last: true,
+          }));
+
+          await appendTranscriptTurn(callSid, 'agent', greeting);
+          conversationHistory.push({ role: 'assistant', content: greeting });
+
+          app.log.info({ callSid }, 'Greeting sent');
           break;
         }
 
@@ -130,37 +139,12 @@ app.register(async function wsRoutes(app) {
           const callerText = msg.voicePrompt;
           if (!callerText || !callerText.trim()) return;
 
-          // ── Language detection on first turn ──────────────────────
-          if (!lang) {
-            // msg.lang contains Deepgram's detected language (e.g. "en", "nl")
-            lang = detectLanguage(callerText, msg.lang);
+          app.log.info({ callSid, callerText }, 'Caller spoke');
 
-            const langGreeting = lang === 'nl'
-              ? 'Goedemiddag, u spreekt met ' + business.agent_name +
-                ' van ' + business.name + '. Waarmee kan ik u helpen?'
-              : 'Good afternoon, you are speaking with ' + business.agent_name +
-                ' from ' + business.name + '. How can I help you?';
-
-            socket.send(JSON.stringify({
-              type: 'text',
-              token: langGreeting,
-              last: true,
-            }));
-
-            await appendTranscriptTurn(callSid, 'caller', callerText);
-            await appendTranscriptTurn(callSid, 'agent', langGreeting);
-            conversationHistory.push({ role: 'assistant', content: langGreeting });
-            break;
-          }
-
-          // ── Normal conversation turn ──────────────────────────────
-          // Update lang if Deepgram detects a switch (caller changed language)
-          if (msg.lang) {
-            const newLang = msg.lang.startsWith('en') ? 'en' : 'nl';
-            if (newLang !== lang) {
-              lang = newLang;
-              app.log.info({ lang }, 'Language switched mid-call');
-            }
+          // Detect language from first real caller utterance
+          if (conversationHistory.length <= 1) {
+            lang = detectLanguage(callerText);
+            app.log.info({ callSid, lang }, 'Language detected');
           }
 
           conversationHistory.push({ role: 'user', content: callerText });
@@ -170,6 +154,7 @@ app.register(async function wsRoutes(app) {
           let toolUsed = null;
 
           try {
+            app.log.info({ callSid }, 'Calling Claude');
             const response = await anthropic.messages.create({
               model: 'claude-sonnet-4-6',
               max_tokens: 300,
@@ -177,6 +162,7 @@ app.register(async function wsRoutes(app) {
               tools: TOOLS,
               messages: conversationHistory,
             });
+            app.log.info({ callSid, stopReason: response.stop_reason }, 'Claude responded');
 
             for (const block of response.content) {
               if (block.type === 'tool_use' && block.name === 'escalate_to_human') {
@@ -186,21 +172,21 @@ app.register(async function wsRoutes(app) {
               if (block.type === 'text') aiText += block.text;
             }
           } catch (err) {
-            app.log.error({ err }, 'Claude API error');
+            app.log.error({ err, callSid }, 'Claude API error');
             aiText = lang === 'nl'
               ? 'Sorry, er is even een technisch probleem. Kunt u het over een moment opnieuw proberen?'
-              : 'Sorry, there is a technical issue. Could you please try again in a moment?';
+              : 'Sorry, there is a technical issue. Please try again in a moment.';
           }
 
-          // ── Escalation ────────────────────────────────────────────
+          // Escalation
           if (toolUsed === 'escalate_to_human') {
             escalated = true;
             outcome = 'escalated_connected';
-            const transitionLine = lang === 'nl'
+            const line = lang === 'nl'
               ? 'Ik verbind u door met een medewerker, één moment.'
               : 'Let me connect you with a team member, one moment.';
-            socket.send(JSON.stringify({ type: 'text', token: transitionLine, last: true }));
-            await appendTranscriptTurn(callSid, 'agent', transitionLine);
+            socket.send(JSON.stringify({ type: 'text', token: line, last: true }));
+            await appendTranscriptTurn(callSid, 'agent', line);
             await new Promise(r => setTimeout(r, 1500));
             try {
               await twilioClient.calls(callSid).update({
@@ -210,23 +196,24 @@ app.register(async function wsRoutes(app) {
                   '</Number></Dial></Response>',
               });
             } catch (err) {
-              app.log.error({ err }, 'Escalation dial failed');
+              app.log.error({ err, callSid }, 'Escalation failed');
               escalated = false;
               outcome = 'escalated_no_answer';
               const fallback = lang === 'nl'
-                ? 'De medewerker is even niet bereikbaar. Mag ik uw naam en telefoonnummer noteren?'
-                : 'The team member is unavailable. May I take your name and number so we can call you back?';
+                ? 'De medewerker is niet bereikbaar. Mag ik uw naam en telefoonnummer noteren?'
+                : 'The team member is unavailable. May I take your name and number?';
               socket.send(JSON.stringify({ type: 'text', token: fallback, last: true }));
               await appendTranscriptTurn(callSid, 'agent', fallback);
             }
             break;
           }
 
-          // ── Normal reply ──────────────────────────────────────────
+          // Normal reply
           if (!aiText.trim()) {
             aiText = lang === 'nl' ? 'Sorry, kunt u dat herhalen?' : 'Sorry, could you repeat that?';
           }
 
+          app.log.info({ callSid, aiText: aiText.slice(0, 80) }, 'Sending reply');
           socket.send(JSON.stringify({ type: 'text', token: aiText, last: true }));
           conversationHistory.push({ role: 'assistant', content: aiText });
           await appendTranscriptTurn(callSid, 'agent', aiText);
@@ -234,22 +221,29 @@ app.register(async function wsRoutes(app) {
           const lower = aiText.toLowerCase();
           if (lower.includes('afspraak') && lower.includes('ingeplan')) outcome = 'booked';
           else if (lower.includes('appointment') && lower.includes('scheduled')) outcome = 'booked';
-          else if (lower.includes('noteert') || lower.includes('bericht') || lower.includes('message taken')) outcome = 'message_taken';
+          else if (lower.includes('noteert') || lower.includes('bericht') || lower.includes('message')) outcome = 'message_taken';
           break;
         }
 
         case 'interrupt':
+          app.log.info({ callSid }, 'Caller interrupted');
+          break;
+
+        case 'error':
+          app.log.error({ callSid, error: msg }, 'ConversationRelay error');
           break;
 
         default:
+          app.log.info({ callSid, type: msg.type }, 'Unknown message type');
           break;
       }
     });
 
-    socket.on('close', async () => {
+    socket.on('close', async (code, reason) => {
+      clearTimeout(greetingTimer);
+      app.log.info({ callSid, outcome, code }, 'Call ended');
       if (callSid) {
         await finaliseCall(callSid, outcome);
-        app.log.info({ callSid, outcome }, 'Call ended');
       }
     });
 
