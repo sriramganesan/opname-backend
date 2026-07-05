@@ -34,50 +34,33 @@ const TOOLS = [
   {
     name: 'escalate_to_human',
     description:
-      'Transfer the caller to a real human. Use when: (1) caller explicitly asks for a person, (2) you cannot understand after one clarification attempt, or (3) the situation is too complex or sensitive.',
+      'Transfer the caller to a real human. Use when: (1) caller explicitly asks for a person, (2) you cannot understand after one clarification attempt, or (3) the situation is too complex.',
     input_schema: {
       type: 'object',
       properties: {
-        reason: { type: 'string', description: 'Reason for transfer (for logs)' },
+        reason: { type: 'string', description: 'Reason for transfer' },
       },
       required: ['reason'],
     },
   },
 ];
 
-// Bilingual welcome — asks caller to pick language
 const WELCOME_GREETING =
-  'Welcome! For Dutch press 1 or say Nederlands. ' +
-  'Voor Nederlands, druk 1 of zeg Nederlands. ' +
-  'For English, press 2 or say English.';
+  'Welcome! For English say English or press 2. ' +
+  'Voor Nederlands, zeg Nederlands of druk 1.';
 
-// Detect language from first caller utterance
 function detectLanguage(text) {
   const t = (text || '').toLowerCase().trim();
-  // Dutch signals
-  if (
-    t.includes('nederlands') ||
-    t.includes('dutch') ||
-    t === '1' ||
-    t.includes('neder') ||
-    t.includes('nl')
-  ) return 'nl';
-  // English signals
-  if (
-    t.includes('english') ||
-    t.includes('engels') ||
-    t === '2' ||
-    t.includes('eng')
-  ) return 'en';
-  // Fallback: if they just start speaking Dutch or English, detect by common words
-  const dutchWords = ['ik', 'wil', 'een', 'afspraak', 'maken', 'hallo', 'goedemiddag', 'graag', 'kan'];
-  const englishWords = ['i', 'want', 'appointment', 'hello', 'hi', 'good', 'please', 'can', 'would'];
+  if (t.includes('english') || t.includes('engels') || t === '2') return 'en';
+  if (t.includes('nederlands') || t.includes('dutch') || t === '1') return 'nl';
+  // Auto-detect by common words
+  const dutchWords = ['ik', 'wil', 'een', 'afspraak', 'maken', 'hallo', 'goedemiddag', 'graag', 'kan', 'wat', 'kost'];
+  const englishWords = ['i', 'want', 'appointment', 'hello', 'hi', 'good', 'please', 'can', 'would', 'like', 'help'];
   const words = t.split(/\s+/);
-  let dutchScore = words.filter(w => dutchWords.includes(w)).length;
-  let englishScore = words.filter(w => englishWords.includes(w)).length;
-  if (dutchScore > englishScore) return 'nl';
+  const dutchScore = words.filter(w => dutchWords.includes(w)).length;
+  const englishScore = words.filter(w => englishWords.includes(w)).length;
   if (englishScore > dutchScore) return 'en';
-  return 'nl'; // default to Dutch for NL market
+  return 'nl'; // default to Dutch
 }
 
 app.post('/voice', async (req, reply) => {
@@ -85,6 +68,8 @@ app.post('/voice', async (req, reply) => {
   const wsHost = publicUrl.replace(/^https?:\/\//, '');
   const xmlDecl = '<?xml version="1.0" encoding="UTF-8"?>';
 
+  // Start with nl-NL for the welcome greeting
+  // Language switches dynamically via WebSocket after caller selects
   const twiml =
     xmlDecl +
     '\n<Response>\n  <Connect>\n    <ConversationRelay' +
@@ -107,7 +92,30 @@ app.register(async function wsRoutes(app) {
     let conversationHistory = [];
     let escalated = false;
     let outcome = 'unresolved';
-    let lang = null; // null = not yet chosen
+    let lang = null;
+
+    // Send a config update to ConversationRelay to switch STT + TTS language
+    function switchLanguage(selectedLang) {
+      if (selectedLang === 'en') {
+        socket.send(JSON.stringify({
+          type: 'config',
+          transcriptionProvider: 'deepgram',
+          speechModel: 'nova-3-general',
+          language: 'en-US',
+          ttsProvider: 'google',
+          voice: 'en-US-Standard-C', // female English voice
+        }));
+      } else {
+        socket.send(JSON.stringify({
+          type: 'config',
+          transcriptionProvider: 'deepgram',
+          speechModel: 'nova-3-general',
+          language: 'nl-NL',
+          ttsProvider: 'google',
+          voice: 'nl-NL-Standard-D', // female Dutch voice
+        }));
+      }
+    }
 
     socket.on('message', async (raw) => {
       let msg;
@@ -122,19 +130,20 @@ app.register(async function wsRoutes(app) {
           business = await getBusinessByPhone(calledNumber);
           conversationHistory = [];
           await createCallRecord(callSid, business.id || null, callerNumber);
-          // Don't send a greeting here — welcomeGreeting in TwiML handles it
           break;
         }
 
         case 'prompt': {
           if (!business || escalated) return;
-
           const callerText = msg.voicePrompt;
           if (!callerText || !callerText.trim()) return;
 
-          // ── Language selection on first turn ──────────────────────────
+          // ── Language selection on first turn ────────────────────────
           if (!lang) {
             lang = detectLanguage(callerText);
+
+            // Switch STT + TTS to match chosen language
+            switchLanguage(lang);
 
             const langGreeting = lang === 'nl'
               ? 'Goedemiddag, u spreekt met ' + business.agent_name +
@@ -148,18 +157,15 @@ app.register(async function wsRoutes(app) {
               last: true,
             }));
 
-            await appendTranscriptTurn(callSid, 'agent', langGreeting);
             await appendTranscriptTurn(callSid, 'caller', callerText);
-            // Don't push language-selection turn to Claude history
-            // — start fresh with the greeting as context
-            conversationHistory.push({
-              role: 'assistant',
-              content: langGreeting,
-            });
+            await appendTranscriptTurn(callSid, 'agent', langGreeting);
+
+            // Seed conversation with greeting as first assistant turn
+            conversationHistory.push({ role: 'assistant', content: langGreeting });
             break;
           }
 
-          // ── Normal conversation turn ───────────────────────────────────
+          // ── Normal conversation ──────────────────────────────────────
           conversationHistory.push({ role: 'user', content: callerText });
           await appendTranscriptTurn(callSid, 'caller', callerText);
 
@@ -189,7 +195,7 @@ app.register(async function wsRoutes(app) {
               : 'Sorry, there is a technical issue. Could you please try again in a moment?';
           }
 
-          // ── Escalation ────────────────────────────────────────────────
+          // ── Escalation ─────────────────────────────────────────────
           if (toolUsed === 'escalate_to_human') {
             escalated = true;
             outcome = 'escalated_connected';
@@ -214,19 +220,17 @@ app.register(async function wsRoutes(app) {
               escalated = false;
               outcome = 'escalated_no_answer';
               const fallback = lang === 'nl'
-                ? 'De medewerker is even niet bereikbaar. Mag ik uw naam en telefoonnummer noteren zodat we u zo snel mogelijk terugbellen?'
-                : 'The team member is unavailable right now. May I take your name and number so we can call you back as soon as possible?';
+                ? 'De medewerker is even niet bereikbaar. Mag ik uw naam en telefoonnummer noteren?'
+                : 'The team member is unavailable. May I take your name and number so we can call you back?';
               socket.send(JSON.stringify({ type: 'text', token: fallback, last: true }));
               await appendTranscriptTurn(callSid, 'agent', fallback);
             }
             break;
           }
 
-          // ── Normal reply ──────────────────────────────────────────────
+          // ── Normal reply ───────────────────────────────────────────
           if (!aiText.trim()) {
-            aiText = lang === 'nl'
-              ? 'Sorry, kunt u dat herhalen?'
-              : 'Sorry, could you repeat that?';
+            aiText = lang === 'nl' ? 'Sorry, kunt u dat herhalen?' : 'Sorry, could you repeat that?';
           }
 
           socket.send(JSON.stringify({ type: 'text', token: aiText, last: true }));
@@ -264,12 +268,10 @@ app.register(async function wsRoutes(app) {
 app.post('/escalation-outcome', async (req, reply) => {
   const callSid = req.body && req.body.CallSid;
   const dialStatus = req.body && req.body.DialCallStatus;
-
   if (callSid) {
     const o = dialStatus === 'completed' ? 'escalated_connected' : 'escalated_no_answer';
     await finaliseCall(callSid, o);
   }
-
   const xmlDecl = '<?xml version="1.0" encoding="UTF-8"?>';
   reply.type('text/xml').send(
     xmlDecl + '<Response><Say language="nl-NL">Bedankt voor uw geduld. Tot ziens.</Say><Hangup/></Response>'
