@@ -25,6 +25,14 @@ const twilioClient = twilio(
 // ── Fastify setup ──────────────────────────────────────────────────────────
 const app = Fastify({ logger: true });
 app.register(fastifyWs);
+app.addContentTypeParser(
+  'application/x-www-form-urlencoded',
+  { parseAs: 'string' },
+  (req, body, done) => {
+    const parsed = Object.fromEntries(new URLSearchParams(body));
+    done(null, parsed);
+  }
+);
 
 // ── Tool definition for Claude — escalate_to_human ─────────────────────────
 const TOOLS = [
