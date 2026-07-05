@@ -1,4 +1,5 @@
 // server.js — Opname AI Receptionist backend
+// Bilingual (NL/EN) using Deepgram multi STT + ElevenLabs multi TTS
 require('dotenv').config();
 
 const Fastify = require('fastify');
@@ -45,22 +46,30 @@ const TOOLS = [
   },
 ];
 
+// Bilingual welcome — Deepgram multi will detect what language they respond in
 const WELCOME_GREETING =
-  'Welcome! For English say English or press 2. ' +
-  'Voor Nederlands, zeg Nederlands of druk 1.';
+  'Welcome! For English, say English. ' +
+  'Voor Nederlands, zeg Nederlands.';
 
-function detectLanguage(text) {
+// Detect language from first caller utterance
+function detectLanguage(text, detectedLang) {
+  // Use Deepgram's detected language if available (comes in msg.lang)
+  if (detectedLang) {
+    if (detectedLang.startsWith('en')) return 'en';
+    if (detectedLang.startsWith('nl')) return 'nl';
+  }
+  // Fallback: keyword detection
   const t = (text || '').toLowerCase().trim();
   if (t.includes('english') || t.includes('engels') || t === '2') return 'en';
   if (t.includes('nederlands') || t.includes('dutch') || t === '1') return 'nl';
-  // Auto-detect by common words
-  const dutchWords = ['ik', 'wil', 'een', 'afspraak', 'maken', 'hallo', 'goedemiddag', 'graag', 'kan', 'wat', 'kost'];
-  const englishWords = ['i', 'want', 'appointment', 'hello', 'hi', 'good', 'please', 'can', 'would', 'like', 'help'];
+  // Word-frequency fallback
+  const dutchWords = ['ik', 'wil', 'een', 'afspraak', 'maken', 'hallo', 'goedemiddag', 'graag', 'kan', 'wat', 'kost', 'voor'];
+  const englishWords = ['i', 'want', 'appointment', 'hello', 'hi', 'good', 'please', 'can', 'would', 'like', 'help', 'book'];
   const words = t.split(/\s+/);
-  const dutchScore = words.filter(w => dutchWords.includes(w)).length;
-  const englishScore = words.filter(w => englishWords.includes(w)).length;
-  if (englishScore > dutchScore) return 'en';
-  return 'nl'; // default to Dutch
+  const nl = words.filter(w => dutchWords.includes(w)).length;
+  const en = words.filter(w => englishWords.includes(w)).length;
+  if (en > nl) return 'en';
+  return 'nl'; // default Dutch for NL market
 }
 
 app.post('/voice', async (req, reply) => {
@@ -68,8 +77,12 @@ app.post('/voice', async (req, reply) => {
   const wsHost = publicUrl.replace(/^https?:\/\//, '');
   const xmlDecl = '<?xml version="1.0" encoding="UTF-8"?>';
 
-  // Start with nl-NL for the welcome greeting
-  // Language switches dynamically via WebSocket after caller selects
+  // ElevenLabs voice ID — using a warm, professional female voice
+  // that works well for Dutch and English (multilingual model)
+  const elevenLabsVoiceId = process.env.ELEVENLABS_VOICE_ID || 'cgSgspJ2msm6clMCkdW9';
+
+  // Use Deepgram 'multi' for auto language detection
+  // Use ElevenLabs 'multi' for auto language TTS
   const twiml =
     xmlDecl +
     '\n<Response>\n  <Connect>\n    <ConversationRelay' +
@@ -77,9 +90,11 @@ app.post('/voice', async (req, reply) => {
     '\n      welcomeGreeting="' + WELCOME_GREETING + '"' +
     '\n      transcriptionProvider="deepgram"' +
     '\n      speechModel="nova-3-general"' +
-    '\n      language="nl-NL"' +
-    '\n      ttsProvider="google"' +
-    '\n      voice="nl-NL-Standard-D"' +
+    '\n      language="multi"' +
+    '\n      ttsProvider="ElevenLabs"' +
+    '\n      voice="' + elevenLabsVoiceId + '"' +
+    '\n      ttsLanguage="multi"' +
+    '\n      elevenlabsTextNormalization="on"' +
     '\n    />\n  </Connect>\n</Response>';
 
   reply.type('text/xml').send(twiml);
@@ -93,29 +108,6 @@ app.register(async function wsRoutes(app) {
     let escalated = false;
     let outcome = 'unresolved';
     let lang = null;
-
-    // Send a config update to ConversationRelay to switch STT + TTS language
-    function switchLanguage(selectedLang) {
-      if (selectedLang === 'en') {
-        socket.send(JSON.stringify({
-          type: 'config',
-          transcriptionProvider: 'deepgram',
-          speechModel: 'nova-3-general',
-          language: 'en-US',
-          ttsProvider: 'google',
-          voice: 'en-US-Standard-C', // female English voice
-        }));
-      } else {
-        socket.send(JSON.stringify({
-          type: 'config',
-          transcriptionProvider: 'deepgram',
-          speechModel: 'nova-3-general',
-          language: 'nl-NL',
-          ttsProvider: 'google',
-          voice: 'nl-NL-Standard-D', // female Dutch voice
-        }));
-      }
-    }
 
     socket.on('message', async (raw) => {
       let msg;
@@ -138,12 +130,10 @@ app.register(async function wsRoutes(app) {
           const callerText = msg.voicePrompt;
           if (!callerText || !callerText.trim()) return;
 
-          // ── Language selection on first turn ────────────────────────
+          // ── Language detection on first turn ──────────────────────
           if (!lang) {
-            lang = detectLanguage(callerText);
-
-            // Switch STT + TTS to match chosen language
-            switchLanguage(lang);
+            // msg.lang contains Deepgram's detected language (e.g. "en", "nl")
+            lang = detectLanguage(callerText, msg.lang);
 
             const langGreeting = lang === 'nl'
               ? 'Goedemiddag, u spreekt met ' + business.agent_name +
@@ -159,13 +149,20 @@ app.register(async function wsRoutes(app) {
 
             await appendTranscriptTurn(callSid, 'caller', callerText);
             await appendTranscriptTurn(callSid, 'agent', langGreeting);
-
-            // Seed conversation with greeting as first assistant turn
             conversationHistory.push({ role: 'assistant', content: langGreeting });
             break;
           }
 
-          // ── Normal conversation ──────────────────────────────────────
+          // ── Normal conversation turn ──────────────────────────────
+          // Update lang if Deepgram detects a switch (caller changed language)
+          if (msg.lang) {
+            const newLang = msg.lang.startsWith('en') ? 'en' : 'nl';
+            if (newLang !== lang) {
+              lang = newLang;
+              app.log.info({ lang }, 'Language switched mid-call');
+            }
+          }
+
           conversationHistory.push({ role: 'user', content: callerText });
           await appendTranscriptTurn(callSid, 'caller', callerText);
 
@@ -195,19 +192,16 @@ app.register(async function wsRoutes(app) {
               : 'Sorry, there is a technical issue. Could you please try again in a moment?';
           }
 
-          // ── Escalation ─────────────────────────────────────────────
+          // ── Escalation ────────────────────────────────────────────
           if (toolUsed === 'escalate_to_human') {
             escalated = true;
             outcome = 'escalated_connected';
-
             const transitionLine = lang === 'nl'
               ? 'Ik verbind u door met een medewerker, één moment.'
               : 'Let me connect you with a team member, one moment.';
-
             socket.send(JSON.stringify({ type: 'text', token: transitionLine, last: true }));
             await appendTranscriptTurn(callSid, 'agent', transitionLine);
             await new Promise(r => setTimeout(r, 1500));
-
             try {
               await twilioClient.calls(callSid).update({
                 twiml: '<Response><Dial timeout="20" action="' +
@@ -228,7 +222,7 @@ app.register(async function wsRoutes(app) {
             break;
           }
 
-          // ── Normal reply ───────────────────────────────────────────
+          // ── Normal reply ──────────────────────────────────────────
           if (!aiText.trim()) {
             aiText = lang === 'nl' ? 'Sorry, kunt u dat herhalen?' : 'Sorry, could you repeat that?';
           }
@@ -240,7 +234,7 @@ app.register(async function wsRoutes(app) {
           const lower = aiText.toLowerCase();
           if (lower.includes('afspraak') && lower.includes('ingeplan')) outcome = 'booked';
           else if (lower.includes('appointment') && lower.includes('scheduled')) outcome = 'booked';
-          else if (lower.includes('noteert') || lower.includes('bericht') || lower.includes('message')) outcome = 'message_taken';
+          else if (lower.includes('noteert') || lower.includes('bericht') || lower.includes('message taken')) outcome = 'message_taken';
           break;
         }
 
