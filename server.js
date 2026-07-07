@@ -50,12 +50,14 @@ function getLanguageConfig(lang) {
   const configs = {
     nl: {
       sttLanguage: 'nl-NL',
-      ttsVoice: 'nl-NL-Standard-D',
+      speechModel: 'nova-3-general',
+      ttsVoice: 'nl-NL-Wavenet-D',   // Wavenet = much more natural than Standard
       ttsProvider: 'google',
     },
     en: {
       sttLanguage: 'en-US',
-      ttsVoice: 'en-US-Standard-C',  // female English voice
+      speechModel: 'nova-3',          // faster than nova-3-general for English
+      ttsVoice: 'en-US-Neural2-F',   // Neural2 = most natural Google English female voice
       ttsProvider: 'google',
     },
   };
@@ -95,7 +97,7 @@ app.post('/voice', async (req, reply) => {
     '\n      url="wss://' + wsHost + '/ws"' +
     '\n      welcomeGreeting="' + greeting + '"' +
     '\n      transcriptionProvider="deepgram"' +
-    '\n      speechModel="nova-3-general"' +
+    '\n      speechModel="' + config.speechModel + '"' +
     '\n      language="' + config.sttLanguage + '"' +
     '\n      ttsProvider="' + config.ttsProvider + '"' +
     '\n      voice="' + config.ttsVoice + '"' +
