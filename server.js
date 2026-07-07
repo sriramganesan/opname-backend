@@ -51,14 +51,18 @@ function getLanguageConfig(lang) {
     nl: {
       sttLanguage: 'nl-NL',
       speechModel: 'nova-3-general',
-      ttsVoice: 'nl-NL-Wavenet-D',   // Wavenet = much more natural than Standard
       ttsProvider: 'google',
+      ttsVoice: 'nl-NL-Wavenet-D',
+      // Domain-specific hints help Deepgram recognise Dutch automotive/business terms
+      hints: 'APK,keuring,onderhoud,reparatie,afspraak,inplannen,band,wissel,motorolie,rem,uitlaat,diagnose,garage,werkplaats,rijbewijs,verzekering,vrijdag,maandag,dinsdag,woensdag,donderdag,zaterdag',
     },
     en: {
       sttLanguage: 'en-US',
-      speechModel: 'nova-3',          // faster than nova-3-general for English
-      ttsVoice: 'en-US-Neural2-F',   // Neural2 = most natural Google English female voice
-      ttsProvider: 'google',
+      speechModel: 'nova-3',
+      ttsProvider: 'ElevenLabs',
+      ttsVoice: process.env.ELEVENLABS_VOICE_ID || 'cgSgspJ2msm6clMCkdW9',
+      // Domain hints for US auto repair
+      hints: 'oil change,tire rotation,brake inspection,emissions,APK,appointment,schedule,estimate,repair,diagnostic,alignment,transmission,engine,filter,coolant,battery,warranty',
     },
   };
   return configs[lang] || configs.nl;
@@ -91,6 +95,12 @@ app.post('/voice', async (req, reply) => {
   app.log.info({ calledNumber, lang, businessName: business.name }, 'Incoming call');
 
   const xmlDecl = '<?xml version="1.0" encoding="UTF-8"?>';
+
+  // Build ElevenLabs API key attribute only when using ElevenLabs
+  const elevenLabsAttr = config.ttsProvider === 'ElevenLabs' && process.env.ELEVENLABS_API_KEY
+    ? '\n      elevenlabsApiKey="' + process.env.ELEVENLABS_API_KEY + '"'
+    : '';
+
   const twiml =
     xmlDecl +
     '\n<Response>\n  <Connect>\n    <ConversationRelay' +
@@ -101,6 +111,9 @@ app.post('/voice', async (req, reply) => {
     '\n      language="' + config.sttLanguage + '"' +
     '\n      ttsProvider="' + config.ttsProvider + '"' +
     '\n      voice="' + config.ttsVoice + '"' +
+    elevenLabsAttr +
+    '\n      interruptible="any"' +
+    '\n      hints="' + config.hints + '"' +
     '\n    />\n  </Connect>\n</Response>';
 
   reply.type('text/xml').send(twiml);
