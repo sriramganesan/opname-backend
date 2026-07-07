@@ -172,28 +172,64 @@ app.register(async function wsRoutes(app) {
           let toolUsed = null;
 
           try {
-            app.log.info({ callSid }, 'Calling Claude');
-            const response = await anthropic.messages.create({
+            app.log.info({ callSid }, 'Calling Claude (streaming)');
+
+            // Stream Claude's response token by token
+            // First token reaches the caller in ~400-600ms instead of waiting for the full reply
+            let streamBuffer = '';
+            let firstTokenSent = false;
+
+            const stream = await anthropic.messages.stream({
               model: 'claude-sonnet-4-6',
               max_tokens: 300,
               system: buildSystemPrompt(business, lang),
               tools: TOOLS,
               messages: conversationHistory,
             });
-            app.log.info({ callSid, stopReason: response.stop_reason }, 'Claude done');
 
-            for (const block of response.content) {
-              if (block.type === 'tool_use' && block.name === 'escalate_to_human') {
-                toolUsed = 'escalate_to_human';
+            for await (const event of stream) {
+              // Tool use detected — stop streaming text, handle escalation below
+              if (event.type === 'content_block_start' && event.content_block?.type === 'tool_use') {
+                toolUsed = event.content_block.name;
                 break;
               }
-              if (block.type === 'text') aiText += block.text;
+
+              // Stream text delta tokens
+              if (event.type === 'content_block_delta' && event.delta?.type === 'text_delta') {
+                const token = event.delta.text;
+                streamBuffer += token;
+                aiText += token;
+
+                // Send the first meaningful chunk immediately — don't wait for the full sentence
+                // This is what makes the response feel instant
+                if (!firstTokenSent && streamBuffer.length >= 12) {
+                  socket.send(JSON.stringify({ type: 'text', token: streamBuffer, last: false }));
+                  firstTokenSent = true;
+                  streamBuffer = '';
+                } else if (firstTokenSent && token) {
+                  // Stream remaining tokens one at a time
+                  socket.send(JSON.stringify({ type: 'text', token, last: false }));
+                }
+              }
             }
+
+            // Send any remaining buffered text with last: true to signal end of response
+            if (streamBuffer && !firstTokenSent) {
+              // Entire response was short enough to not trigger firstTokenSent
+              socket.send(JSON.stringify({ type: 'text', token: streamBuffer, last: true }));
+            } else if (firstTokenSent) {
+              // Signal end of stream
+              socket.send(JSON.stringify({ type: 'text', token: '', last: true }));
+            }
+
+            app.log.info({ callSid, aiText: aiText.slice(0, 80) }, 'Claude stream done');
+
           } catch (err) {
             app.log.error({ err, callSid }, 'Claude error');
             aiText = lang === 'en'
               ? 'Sorry, there is a technical issue. Please try again in a moment.'
               : 'Sorry, er is even een technisch probleem. Kunt u het over een moment opnieuw proberen?';
+            socket.send(JSON.stringify({ type: 'text', token: aiText, last: true }));
           }
 
           // Escalation
@@ -226,13 +262,14 @@ app.register(async function wsRoutes(app) {
             break;
           }
 
-          // Normal reply
+          // Normal reply — streaming already sent the response above
+          // Just handle the fallback case and update conversation history
           if (!aiText.trim()) {
             aiText = lang === 'en' ? 'Sorry, could you repeat that?' : 'Sorry, kunt u dat herhalen?';
+            socket.send(JSON.stringify({ type: 'text', token: aiText, last: true }));
           }
 
-          app.log.info({ callSid, aiText: aiText.slice(0, 80) }, 'Sending reply');
-          socket.send(JSON.stringify({ type: 'text', token: aiText, last: true }));
+          app.log.info({ callSid, aiText: aiText.slice(0, 80) }, 'Reply complete');
           conversationHistory.push({ role: 'assistant', content: aiText });
           await appendTranscriptTurn(callSid, 'agent', aiText);
 
