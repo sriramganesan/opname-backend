@@ -10,7 +10,7 @@ function getLanguageConfig(lang) {
     en: {
       sttLanguage: 'en-US',
       speechModel: 'nova-3',
-      ttsProvider: 'ElevenLabs',
+      ttsProvider: 'google',
       ttsVoice: process.env.ELEVENLABS_VOICE_ID || 'cgSgspJ2msm6clMCkdW9',
       hints: 'oil change,tire rotation,brake inspection,emissions,APK,appointment,schedule,estimate,repair,diagnostic,alignment,transmission,engine,filter,coolant,battery,warranty',
     },
