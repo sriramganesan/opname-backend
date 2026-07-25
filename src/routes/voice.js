@@ -29,7 +29,8 @@ async function voiceRoutes(app) {
       '\n      ttsProvider="' + config.ttsProvider + '"' +
       '\n      voice="' + config.ttsVoice + '"' +
       elevenLabsAttr +
-      '\n      interruptible="any"' +
+      '\n      interruptible="speech"' +
+      '\n      interruptSensitivity="medium"' +
       '\n      hints="' + config.hints + '"' +
       '\n    />\n  </Connect>\n</Response>';
 
