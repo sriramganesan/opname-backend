@@ -11,7 +11,7 @@ function getLanguageConfig(lang) {
       sttLanguage: 'en-US',
       speechModel: 'nova-3',
       ttsProvider: 'google',
-      ttsVoice: process.env.ELEVENLABS_VOICE_ID || 'cgSgspJ2msm6clMCkdW9',
+      ttsVoice: 'en-US-Wavenet-D',
       hints: 'oil change,tire rotation,brake inspection,emissions,APK,appointment,schedule,estimate,repair,diagnostic,alignment,transmission,engine,filter,coolant,battery,warranty',
     },
   };
