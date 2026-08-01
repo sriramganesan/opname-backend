@@ -1,11 +1,12 @@
 {
   "name": "opname-backend",
-  "version": "1.0.0",
-  "description": "Opname AI Receptionist — backend for NL pilot",
+  "version": "0.1.0",
+  "description": "Opname AI Voice Assistant — Sprint 1 MVP release",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node --watch server.js"
+    "dev": "node --watch server.js",
+    "test": "node --test"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.24.0",

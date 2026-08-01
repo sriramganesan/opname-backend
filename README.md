@@ -24,3 +24,13 @@ Production backend for Opname voice conversations.
 ## Render
 
 The existing start command remains unchanged: `npm start`.
+
+## Sprint 1 release documentation
+
+See the `docs/` directory for release notes, architecture, repository review, deployment, test plan, production checklist, known issues, Sprint 2 backlog, and sign-off.
+
+## Tests
+
+```bash
+npm test
+```
