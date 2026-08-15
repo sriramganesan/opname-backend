@@ -1,12 +1,13 @@
 {
   "name": "opname-backend",
-  "version": "0.1.0",
-  "description": "Opname AI Voice Assistant — Sprint 1 MVP release",
+  "version": "0.2.0",
+  "description": "Opname AI Voice Assistant \u2014 Sprint 2 Human Conversation Engine",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node --test"
+    "test": "node --test tests/*.test.js",
+    "check": "node --check server.js && find src -name \"*.js\" -print0 | xargs -0 -n1 node --check"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.24.0",

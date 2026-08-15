@@ -3,12 +3,20 @@ const {
   getBusinessByPhone,
   createCallRecord,
   appendTranscriptTurn,
+  updateLastAgentTranscriptTurn,
   finaliseCall,
 } = require('../../db');
-const { buildGreeting } = require('../config/language');
+const { buildGreeting, getLanguageConfig } = require('../config/language');
 const { TOOLS } = require('../config/tools');
+const {
+  normalizeCallerText,
+  isLikelyNoise,
+  isHumanEscalationRequest,
+  estimateSpeechDurationMs,
+  textMessage,
+} = require('../utils/conversation');
 
-function registerIncomingCallWorkflow(app, { anthropic, twilioClient }) {
+function registerIncomingCallWorkflow(app, { anthropic }) {
   app.get('/ws', { websocket: true }, (socket) => {
     let callSid = null;
     let business = null;
@@ -16,6 +24,39 @@ function registerIncomingCallWorkflow(app, { anthropic, twilioClient }) {
     let conversationHistory = [];
     let escalated = false;
     let outcome = 'unresolved';
+    let lastAssistantHistoryIndex = -1;
+
+    async function beginHumanHandoff(reason = 'caller_requested_human') {
+      if (escalated || !business) return;
+      escalated = true;
+      outcome = 'escalation_requested';
+      const config = getLanguageConfig(lang);
+      const line = config.transferLine;
+
+      conversationHistory.push({ role: 'assistant', content: line });
+      lastAssistantHistoryIndex = conversationHistory.length - 1;
+      await appendTranscriptTurn(callSid, 'agent', line);
+
+      // Make the handoff phrase non-interruptible so incidental sounds cannot cut it off.
+      socket.send(textMessage(line, {
+        last: true,
+        interruptible: false,
+        preemptible: false,
+        lang: config.sttLanguage,
+      }));
+
+      // Let ConversationRelay finish speaking the handoff line before ending the session.
+      const waitMs = estimateSpeechDurationMs(line);
+      app.log.info({ callSid, reason, waitMs }, 'Human handoff phrase playing');
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+
+      if (socket.readyState === 1) {
+        socket.send(JSON.stringify({
+          type: 'end',
+          handoffData: JSON.stringify({ reasonCode: 'live-agent-handoff', reason }),
+        }));
+      }
+    }
 
     socket.on('message', async (raw) => {
       let msg;
@@ -37,6 +78,7 @@ function registerIncomingCallWorkflow(app, { anthropic, twilioClient }) {
 
           const greeting = buildGreeting(business);
           conversationHistory.push({ role: 'assistant', content: greeting });
+          lastAssistantHistoryIndex = 0;
           await appendTranscriptTurn(callSid, 'agent', greeting);
 
           app.log.info({ callSid, lang, businessName: business.name }, 'Call ready');
@@ -45,29 +87,40 @@ function registerIncomingCallWorkflow(app, { anthropic, twilioClient }) {
 
         case 'prompt': {
           if (!business || escalated) return;
-          const callerText = msg.voicePrompt;
-          if (!callerText || !callerText.trim()) return;
+          if (msg.last === false) return; // Process only finalized caller turns.
+
+          const callerText = normalizeCallerText(msg.voicePrompt);
+          if (!callerText || isLikelyNoise(callerText)) {
+            app.log.info({ callSid, callerText }, 'Ignored likely non-speech/noise prompt');
+            return;
+          }
 
           app.log.info({ callSid, callerText, lang }, 'Caller spoke');
           conversationHistory.push({ role: 'user', content: callerText });
           await appendTranscriptTurn(callSid, 'caller', callerText);
 
+          // Deterministic human-request routing is faster and avoids an LLM preamble.
+          if (isHumanEscalationRequest(callerText, lang)) {
+            await beginHumanHandoff('caller_requested_human');
+            return;
+          }
+
           let aiText = '';
           let toolUsed = null;
+          const requestStartedAt = Date.now();
+          let firstTokenAt = null;
 
           try {
             app.log.info({ callSid }, 'Calling Claude (streaming)');
-            let streamBuffer = '';
-            let firstTokenSent = false;
-
             const stream = await anthropic.messages.stream({
               model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-6',
-              max_tokens: 300,
+              max_tokens: 180,
               system: buildSystemPrompt(business, lang),
               tools: TOOLS,
               messages: conversationHistory,
             });
 
+            let sentAnyText = false;
             for await (const event of stream) {
               if (event.type === 'content_block_start' && event.content_block?.type === 'tool_use') {
                 toolUsed = event.content_block.name;
@@ -76,71 +129,69 @@ function registerIncomingCallWorkflow(app, { anthropic, twilioClient }) {
 
               if (event.type === 'content_block_delta' && event.delta?.type === 'text_delta') {
                 const token = event.delta.text;
-                streamBuffer += token;
-                aiText += token;
+                if (!token) continue;
 
-                if (!firstTokenSent && streamBuffer.length >= 12) {
-                  socket.send(JSON.stringify({ type: 'text', token: streamBuffer, last: false }));
-                  firstTokenSent = true;
-                  streamBuffer = '';
-                } else if (firstTokenSent && token) {
-                  socket.send(JSON.stringify({ type: 'text', token, last: false }));
+                if (!firstTokenAt) {
+                  firstTokenAt = Date.now();
+                  app.log.info({
+                    callSid,
+                    firstTokenMs: firstTokenAt - requestStartedAt,
+                  }, 'Claude first token');
                 }
+
+                aiText += token;
+                sentAnyText = true;
+                socket.send(textMessage(token, {
+                  last: false,
+                  interruptible: true,
+                  preemptible: false,
+                  lang: getLanguageConfig(lang).sttLanguage,
+                }));
               }
             }
 
-            if (streamBuffer && !firstTokenSent) {
-              socket.send(JSON.stringify({ type: 'text', token: streamBuffer, last: true }));
-            } else if (firstTokenSent) {
-              socket.send(JSON.stringify({ type: 'text', token: '', last: true }));
+            if (sentAnyText) {
+              socket.send(textMessage('', {
+                last: true,
+                interruptible: true,
+                preemptible: false,
+                lang: getLanguageConfig(lang).sttLanguage,
+              }));
             }
 
-            app.log.info({ callSid, aiText: aiText.slice(0, 80) }, 'Claude stream done');
+            app.log.info({
+              callSid,
+              totalModelMs: Date.now() - requestStartedAt,
+              aiText: aiText.slice(0, 100),
+              toolUsed,
+            }, 'Claude stream done');
           } catch (err) {
             app.log.error({ err, callSid }, 'Claude error');
-            aiText = lang === 'en'
-              ? 'Sorry, there is a technical issue. Please try again in a moment.'
-              : 'Sorry, er is even een technisch probleem. Kunt u het over een moment opnieuw proberen?';
-            socket.send(JSON.stringify({ type: 'text', token: aiText, last: true }));
+            aiText = getLanguageConfig(lang).technicalIssue;
+            socket.send(textMessage(aiText, {
+              last: true,
+              interruptible: true,
+              lang: getLanguageConfig(lang).sttLanguage,
+            }));
           }
 
           if (toolUsed === 'escalate_to_human') {
-            escalated = true;
-            outcome = 'escalated_connected';
-            const line = lang === 'en'
-              ? 'Let me connect you with a team member, one moment.'
-              : 'Ik verbind u door met een medewerker, één moment.';
-            socket.send(JSON.stringify({ type: 'text', token: line, last: true }));
-            await appendTranscriptTurn(callSid, 'agent', line);
-            await new Promise((resolve) => setTimeout(resolve, 1500));
-
-            try {
-              await twilioClient.calls(callSid).update({
-                twiml: '<Response><Dial timeout="20" action="' +
-                  process.env.PUBLIC_URL + '/escalation-outcome"><Number>' +
-                  (business.owner_phone || process.env.OWNER_PHONE) +
-                  '</Number></Dial></Response>',
-              });
-            } catch (err) {
-              app.log.error({ err, callSid }, 'Escalation failed');
-              escalated = false;
-              outcome = 'escalated_no_answer';
-              const fallback = lang === 'en'
-                ? 'The team member is unavailable. May I take your name and number so we can call you back?'
-                : 'De medewerker is niet bereikbaar. Mag ik uw naam en telefoonnummer noteren?';
-              socket.send(JSON.stringify({ type: 'text', token: fallback, last: true }));
-              await appendTranscriptTurn(callSid, 'agent', fallback);
-            }
-            break;
+            await beginHumanHandoff('assistant_requested_handoff');
+            return;
           }
 
           if (!aiText.trim()) {
-            aiText = lang === 'en' ? 'Sorry, could you repeat that?' : 'Sorry, kunt u dat herhalen?';
-            socket.send(JSON.stringify({ type: 'text', token: aiText, last: true }));
+            aiText = getLanguageConfig(lang).repeatPrompt;
+            socket.send(textMessage(aiText, {
+              last: true,
+              interruptible: true,
+              lang: getLanguageConfig(lang).sttLanguage,
+            }));
           }
 
-          app.log.info({ callSid, aiText: aiText.slice(0, 80) }, 'Reply complete');
+          app.log.info({ callSid, aiText: aiText.slice(0, 100) }, 'Reply complete');
           conversationHistory.push({ role: 'assistant', content: aiText });
+          lastAssistantHistoryIndex = conversationHistory.length - 1;
           await appendTranscriptTurn(callSid, 'agent', aiText);
 
           const lower = aiText.toLowerCase();
@@ -149,22 +200,33 @@ function registerIncomingCallWorkflow(app, { anthropic, twilioClient }) {
           break;
         }
 
-        case 'interrupt':
-          app.log.info({ callSid }, 'Interrupted');
+        case 'interrupt': {
+          const actuallySpoken = normalizeCallerText(msg.utteranceUntilInterrupt);
+          app.log.info({ callSid, actuallySpoken, durationMs: msg.durationUntilInterruptMs }, 'Agent interrupted');
+
+          // Keep model memory aligned with what the caller actually heard.
+          if (actuallySpoken && lastAssistantHistoryIndex >= 0 && conversationHistory[lastAssistantHistoryIndex]?.role === 'assistant') {
+            conversationHistory[lastAssistantHistoryIndex] = {
+              role: 'assistant',
+              content: actuallySpoken + ' [interrupted by caller]',
+            };
+            await updateLastAgentTranscriptTurn(callSid, actuallySpoken, true);
+          }
           break;
+        }
 
         case 'error':
           app.log.error({ callSid, error: msg }, 'ConversationRelay error');
           break;
 
         default:
-          app.log.info({ callSid, type: msg.type }, 'Unknown message');
+          app.log.debug({ callSid, type: msg.type }, 'Unhandled ConversationRelay message');
       }
     });
 
     socket.on('close', async (code) => {
       app.log.info({ callSid, outcome, code }, 'Call ended');
-      if (callSid) await finaliseCall(callSid, outcome);
+      if (callSid && outcome !== 'escalation_requested') await finaliseCall(callSid, outcome);
     });
 
     socket.on('error', (err) => {

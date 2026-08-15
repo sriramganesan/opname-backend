@@ -1,5 +1,6 @@
 const { getBusinessByPhone } = require('../../db');
 const { getLanguageConfig, buildGreeting } = require('../config/language');
+const { escapeXml } = require('../utils/xml');
 
 async function voiceRoutes(app) {
   app.post('/voice', async (req, reply) => {
@@ -14,24 +15,23 @@ async function voiceRoutes(app) {
 
     app.log.info({ calledNumber, lang, businessName: business.name }, 'Incoming call');
 
-    const elevenLabsAttr = config.ttsProvider === 'ElevenLabs' && process.env.ELEVENLABS_API_KEY
-      ? '\n      elevenlabsApiKey="' + process.env.ELEVENLABS_API_KEY + '"'
-      : '';
-
     const twiml =
       '<?xml version="1.0" encoding="UTF-8"?>' +
-      '\n<Response>\n  <Connect>\n    <ConversationRelay' +
-      '\n      url="wss://' + wsHost + '/ws"' +
-      '\n      welcomeGreeting="' + greeting + '"' +
-      '\n      transcriptionProvider="deepgram"' +
-      '\n      speechModel="' + config.speechModel + '"' +
-      '\n      language="' + config.sttLanguage + '"' +
-      '\n      ttsProvider="' + config.ttsProvider + '"' +
-      '\n      voice="' + config.ttsVoice + '"' +
-      elevenLabsAttr +
+      '\n<Response>\n  <Connect action="' + escapeXml(publicUrl + '/conversation-complete') + '">\n    <ConversationRelay' +
+      '\n      url="wss://' + escapeXml(wsHost) + '/ws"' +
+      '\n      welcomeGreeting="' + escapeXml(greeting) + '"' +
+      '\n      welcomeGreetingInterruptible="speech"' +
+      '\n      transcriptionProvider="' + escapeXml(config.transcriptionProvider) + '"' +
+      '\n      speechModel="' + escapeXml(config.speechModel) + '"' +
+      '\n      language="' + escapeXml(config.sttLanguage) + '"' +
+      '\n      ttsProvider="' + escapeXml(config.ttsProvider) + '"' +
+      '\n      voice="' + escapeXml(config.ttsVoice) + '"' +
       '\n      interruptible="speech"' +
-      '\n      interruptSensitivity="medium"' +
-      '\n      hints="' + config.hints + '"' +
+      '\n      interruptSensitivity="' + escapeXml(config.interruptSensitivity) + '"' +
+      '\n      ignoreBackchannel="true"' +
+      '\n      reportInputDuringAgentSpeech="none"' +
+      '\n      preemptible="false"' +
+      '\n      hints="' + escapeXml(config.hints) + '"' +
       '\n    />\n  </Connect>\n</Response>';
 
     reply.type('text/xml').send(twiml);

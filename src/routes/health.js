@@ -1,10 +1,4 @@
 async function healthRoutes(app) {
-  app.get('/', async () => ({
-    service: 'opname-backend',
-    status: 'running',
-    health: '/health',
-  }));
-
   app.get('/health', async () => ({
     status: 'ok',
     service: 'opname-backend',

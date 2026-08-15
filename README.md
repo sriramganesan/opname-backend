@@ -1,21 +1,25 @@
 # Opname Backend
 
-Production backend for Opname voice conversations.
+Opname AI Voice Assistant backend — **v0.2.0 Human Conversation Engine**.
 
-## Structure
+## Architecture
 
-- `src/routes` — HTTP endpoints (`/voice`, `/health`, escalation callback)
-- `src/workflows` — conversation orchestration
-- `src/config` — language and AI tool configuration
-- `src/lib` — external service clients
-- `db.js` — current Supabase data access layer
-- `prompt.js` — current business prompt builder
+- `src/routes` — HTTP/Twilio endpoints
+- `src/workflows` — live conversation orchestration
+- `src/config` — language, voice and AI tool configuration
+- `src/utils` — conversation and XML helpers
+- `src/lib` — external clients
+- `db.js` — Supabase data access
+- `prompt.js` — Conversation Prompt v2
+- `docs/SPRINT2_RELEASE.md` — release notes
+- `docs/SPRINT2_TEST_PLAN.md` — live-call test plan
 
 ## Run locally
 
 1. Copy `.env.example` to `.env` and add local values.
-2. Install dependencies: `npm install`
-3. Start: `npm run dev`
+2. `npm install`
+3. `npm test`
+4. `npm start`
 
 ## Health check
 
@@ -23,14 +27,6 @@ Production backend for Opname voice conversations.
 
 ## Render
 
-The existing start command remains unchanged: `npm start`.
+Build command: `npm install`
 
-## Sprint 1 release documentation
-
-See the `docs/` directory for release notes, architecture, repository review, deployment, test plan, production checklist, known issues, Sprint 2 backlog, and sign-off.
-
-## Tests
-
-```bash
-npm test
-```
+Start command: `npm start`

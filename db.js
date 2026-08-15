@@ -83,6 +83,36 @@ async function appendTranscriptTurn(callSid, role, text) {
   if (updateError) console.error('[db] appendTranscriptTurn update error:', updateError.message);
 }
 
+
+// Replace the most recent agent transcript turn after caller interruption.
+async function updateLastAgentTranscriptTurn(callSid, text, interrupted = false) {
+  const { data: current, error: fetchError } = await supabase
+    .from('calls')
+    .select('transcript')
+    .eq('call_sid', callSid)
+    .single();
+
+  if (fetchError) {
+    console.error('[db] updateLastAgentTranscriptTurn fetch error:', fetchError.message);
+    return;
+  }
+
+  const transcript = current?.transcript || [];
+  for (let i = transcript.length - 1; i >= 0; i -= 1) {
+    if (transcript[i]?.role === 'agent') {
+      transcript[i] = { ...transcript[i], text, interrupted, ts: new Date().toISOString() };
+      break;
+    }
+  }
+
+  const { error: updateError } = await supabase
+    .from('calls')
+    .update({ transcript })
+    .eq('call_sid', callSid);
+
+  if (updateError) console.error('[db] updateLastAgentTranscriptTurn update error:', updateError.message);
+}
+
 // Set the final outcome when a call ends
 async function finaliseCall(callSid, outcome) {
   console.log('[db] Finalising call:', callSid, '| outcome:', outcome);
@@ -98,5 +128,6 @@ module.exports = {
   getBusinessByPhone,
   createCallRecord,
   appendTranscriptTurn,
+  updateLastAgentTranscriptTurn,
   finaliseCall,
 };

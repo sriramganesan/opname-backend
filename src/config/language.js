@@ -1,31 +1,46 @@
+const LANGUAGE_CONFIGS = {
+  nl: {
+    code: 'nl',
+    sttLanguage: 'nl-NL',
+    speechModel: 'nova-3-general',
+    transcriptionProvider: 'deepgram',
+    ttsProvider: 'google',
+    ttsVoice: 'nl-NL-Wavenet-D',
+    interruptSensitivity: 'low',
+    hints: 'APK,keuring,onderhoud,reparatie,afspraak,inplannen,band,wissel,motorolie,rem,uitlaat,diagnose,garage,werkplaats,rijbewijs,verzekering,vrijdag,maandag,dinsdag,woensdag,donderdag,zaterdag',
+    transferLine: 'Natuurlijk. Ik verbind u nu door met een medewerker. Een ogenblik alstublieft.',
+    transferUnavailable: 'Op dit moment is er helaas niemand beschikbaar. We nemen zo snel mogelijk contact met u op. Bedankt voor het bellen.',
+    technicalIssue: 'Sorry, er is even een technisch probleem. Kunt u het over een moment opnieuw proberen?',
+    repeatPrompt: 'Sorry, kunt u dat nog een keer zeggen?',
+  },
+  en: {
+    code: 'en',
+    sttLanguage: 'en-US',
+    speechModel: 'nova-3',
+    transcriptionProvider: 'deepgram',
+    ttsProvider: 'google',
+    ttsVoice: 'en-US-Journey-F',
+    interruptSensitivity: 'low',
+    hints: 'oil change,tire rotation,brake inspection,emissions,APK,appointment,schedule,estimate,repair,diagnostic,alignment,transmission,engine,filter,coolant,battery,warranty',
+    transferLine: 'Of course. I’ll connect you with a team member now. One moment, please.',
+    transferUnavailable: 'I’m sorry, no one is available right now. The team will follow up as soon as possible. Thanks for calling.',
+    technicalIssue: 'Sorry, there’s a technical issue at the moment. Please try again in a moment.',
+    repeatPrompt: 'Sorry, could you say that once more?',
+  },
+};
+
 function getLanguageConfig(lang) {
-  const configs = {
-    nl: {
-      sttLanguage: 'nl-NL',
-      speechModel: 'nova-3-general',
-      ttsProvider: 'google',
-      ttsVoice: 'nl-NL-Wavenet-D',
-      hints: 'APK,keuring,onderhoud,reparatie,afspraak,inplannen,band,wissel,motorolie,rem,uitlaat,diagnose,garage,werkplaats,rijbewijs,verzekering,vrijdag,maandag,dinsdag,woensdag,donderdag,zaterdag',
-    },
-    en: {
-      sttLanguage: 'en-US',
-      speechModel: 'nova-3',
-      ttsProvider: 'google',
-      ttsVoice: 'en-US-Journey-F',
-      hints: 'oil change,tire rotation,brake inspection,emissions,APK,appointment,schedule,estimate,repair,diagnostic,alignment,transmission,engine,filter,coolant,battery,warranty',
-    },
-  };
-  return configs[lang] || configs.nl;
+  return LANGUAGE_CONFIGS[lang] || LANGUAGE_CONFIGS.nl;
 }
 
 function buildGreeting(business) {
   const lang = business.language || 'nl';
   if (lang === 'en') {
-    return 'Good afternoon, you have reached ' + business.name +
-      ', this is ' + business.agent_name + '. How can I help you today?';
+    return 'Good afternoon, you’ve reached ' + business.name + '. This is ' +
+      (business.agent_name || 'Sarah') + '. How can I help?';
   }
-  return 'Goedemiddag, u spreekt met ' + business.agent_name +
+  return 'Goedemiddag, u spreekt met ' + (business.agent_name || 'Eva') +
     ' van ' + business.name + '. Waarmee kan ik u helpen?';
 }
 
-module.exports = { getLanguageConfig, buildGreeting };
+module.exports = { LANGUAGE_CONFIGS, getLanguageConfig, buildGreeting };
