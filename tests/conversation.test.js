@@ -4,6 +4,7 @@ const {
   isLikelyNoise,
   isHumanEscalationRequest,
   estimateSpeechDurationMs,
+  calmVoiceToken,
 } = require('../src/utils/conversation');
 const { buildSystemPrompt } = require('../prompt');
 const { getLanguageConfig } = require('../src/config/language');
@@ -39,4 +40,16 @@ test('prompt enforces concise, single-question voice behavior', () => {
   assert.match(prompt, /at most ONE follow-up question/i);
   assert.match(prompt, /fewer than twenty-five words/i);
   assert.match(prompt, /Say NOTHING before the tool call/i);
+});
+
+
+test('calms TTS prosody by removing exclamation emphasis', () => {
+  assert.equal(calmVoiceToken('Great! Take care!!'), 'Great. Take care.');
+});
+
+test('prompt enforces calm professional persona and one farewell', () => {
+  const prompt = buildSystemPrompt({ name: 'Test Shop', agent_name: 'Sarah', services: [], faqs: [] }, 'en');
+  assert.match(prompt, /warm, calm, confident, and professional/i);
+  assert.match(prompt, /exactly ONE short farewell sentence/i);
+  assert.match(prompt, /Avoid exclamation marks/i);
 });

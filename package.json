@@ -1,7 +1,7 @@
 {
   "name": "opname-backend",
-  "version": "0.2.0",
-  "description": "Opname AI Voice Assistant \u2014 Sprint 2 Human Conversation Engine",
+  "version": "0.2.1",
+  "description": "Opname AI Voice Assistant \u2014 Sprint 2 Human Conversation Engine - Final Tuning",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

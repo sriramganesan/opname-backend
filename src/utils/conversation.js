@@ -46,6 +46,11 @@ function estimateSpeechDurationMs(text, { wordsPerMinute = 155, minimumMs = 2200
   return Math.max(minimumMs, spokenMs + bufferMs);
 }
 
+function calmVoiceToken(token) {
+  // TTS interprets exclamation marks as stronger prosody. Keep the receptionist calm.
+  return String(token || '').replace(/!+/g, '.');
+}
+
 function textMessage(token, options = {}) {
   return JSON.stringify({
     type: 'text',
@@ -62,5 +67,6 @@ module.exports = {
   isLikelyNoise,
   isHumanEscalationRequest,
   estimateSpeechDurationMs,
+  calmVoiceToken,
   textMessage,
 };

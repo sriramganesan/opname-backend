@@ -13,6 +13,7 @@ const {
   isLikelyNoise,
   isHumanEscalationRequest,
   estimateSpeechDurationMs,
+  calmVoiceToken,
   textMessage,
 } = require('../utils/conversation');
 
@@ -114,7 +115,8 @@ function registerIncomingCallWorkflow(app, { anthropic }) {
             app.log.info({ callSid }, 'Calling Claude (streaming)');
             const stream = await anthropic.messages.stream({
               model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-6',
-              max_tokens: 180,
+              max_tokens: 140,
+              temperature: 0.3,
               system: buildSystemPrompt(business, lang),
               tools: TOOLS,
               messages: conversationHistory,
@@ -128,7 +130,7 @@ function registerIncomingCallWorkflow(app, { anthropic }) {
               }
 
               if (event.type === 'content_block_delta' && event.delta?.type === 'text_delta') {
-                const token = event.delta.text;
+                const token = calmVoiceToken(event.delta.text);
                 if (!token) continue;
 
                 if (!firstTokenAt) {
