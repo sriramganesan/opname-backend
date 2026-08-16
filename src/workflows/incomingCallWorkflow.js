@@ -16,6 +16,14 @@ const {
   calmVoiceToken,
   textMessage,
 } = require('../utils/conversation');
+const {
+  DEMO_HUB,
+  DEMO_SCENARIOS,
+  isDemoShowcaseEnabled,
+  detectDemoScenario,
+  scenarioWelcome,
+} = require('../config/demoScenarios');
+const { createDemoSkillState, handleDemoSkill } = require('../skills/demo');
 
 function registerIncomingCallWorkflow(app, { anthropic }) {
   app.get('/ws', { websocket: true }, (socket) => {
@@ -26,6 +34,9 @@ function registerIncomingCallWorkflow(app, { anthropic }) {
     let escalated = false;
     let outcome = 'unresolved';
     let lastAssistantHistoryIndex = -1;
+    let demoMode = false;
+    let demoScenarioId = null;
+    let demoSkillState = createDemoSkillState();
 
     async function beginHumanHandoff(reason = 'caller_requested_human') {
       if (escalated || !business) return;
@@ -71,18 +82,23 @@ function registerIncomingCallWorkflow(app, { anthropic }) {
           const callerNumber = msg.from || null;
           const calledNumber = msg.to || process.env.TWILIO_PHONE_NUMBER;
 
-          business = await getBusinessByPhone(calledNumber);
+          demoMode = isDemoShowcaseEnabled(calledNumber);
+          business = demoMode ? DEMO_HUB : await getBusinessByPhone(calledNumber);
           lang = business.language || 'nl';
           conversationHistory = [];
+          demoScenarioId = null;
+          demoSkillState = createDemoSkillState();
 
           await createCallRecord(callSid, business.id || null, callerNumber);
 
-          const greeting = buildGreeting(business);
+          const greeting = demoMode
+            ? 'Welcome to the Opname demo. This demonstration uses fictional businesses and synthetic data. Say retail, banking, or small business to choose an experience.'
+            : buildGreeting(business);
           conversationHistory.push({ role: 'assistant', content: greeting });
           lastAssistantHistoryIndex = 0;
           await appendTranscriptTurn(callSid, 'agent', greeting);
 
-          app.log.info({ callSid, lang, businessName: business.name }, 'Call ready');
+          app.log.info({ callSid, lang, businessName: business.name, demoMode }, 'Call ready');
           break;
         }
 
@@ -96,14 +112,59 @@ function registerIncomingCallWorkflow(app, { anthropic }) {
             return;
           }
 
-          app.log.info({ callSid, callerText, lang }, 'Caller spoke');
+          app.log.info({ callSid, callerText, lang, demoMode, demoScenarioId }, 'Caller spoke');
           conversationHistory.push({ role: 'user', content: callerText });
           await appendTranscriptTurn(callSid, 'caller', callerText);
+
+          if (demoMode && !demoScenarioId) {
+            const selected = detectDemoScenario(callerText);
+            if (!selected) {
+              const retry = 'Please say retail, banking, or small business.';
+              socket.send(textMessage(retry, { last: true, interruptible: true, lang: getLanguageConfig('en').sttLanguage }));
+              conversationHistory.push({ role: 'assistant', content: retry });
+              await appendTranscriptTurn(callSid, 'agent', retry);
+              return;
+            }
+
+            demoScenarioId = selected;
+            business = DEMO_SCENARIOS[selected].business;
+            lang = 'en';
+            const welcome = scenarioWelcome(selected);
+            conversationHistory = [{ role: 'assistant', content: welcome }];
+            socket.send(textMessage(welcome, { last: true, interruptible: true, lang: getLanguageConfig('en').sttLanguage }));
+            await appendTranscriptTurn(callSid, 'agent', welcome);
+            app.log.info({ callSid, demoScenarioId }, 'Demo scenario selected');
+            return;
+          }
 
           // Deterministic human-request routing is faster and avoids an LLM preamble.
           if (isHumanEscalationRequest(callerText, lang)) {
             await beginHumanHandoff('caller_requested_human');
             return;
+          }
+
+          if (demoMode && demoScenarioId) {
+            const skillResult = handleDemoSkill(demoScenarioId, callerText, demoSkillState);
+            if (skillResult) {
+              const config = getLanguageConfig('en');
+              socket.send(textMessage(skillResult.text, {
+                last: true,
+                interruptible: !skillResult.escalate,
+                preemptible: false,
+                lang: config.sttLanguage,
+              }));
+              conversationHistory.push({ role: 'assistant', content: skillResult.text });
+              lastAssistantHistoryIndex = conversationHistory.length - 1;
+              await appendTranscriptTurn(callSid, 'agent', skillResult.text);
+              if (skillResult.outcome) outcome = skillResult.outcome;
+              if (skillResult.escalate) {
+                const waitMs = estimateSpeechDurationMs(skillResult.text);
+                app.log.info({ callSid, demoScenarioId, waitMs }, 'Demo skill completed; preparing handoff');
+                await new Promise((resolve) => setTimeout(resolve, waitMs));
+                await beginHumanHandoff(skillResult.reason || 'demo_skill_handoff');
+              }
+              return;
+            }
           }
 
           let aiText = '';

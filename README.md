@@ -30,3 +30,7 @@ Opname AI Voice Assistant backend — **v0.2.0 Human Conversation Engine**.
 Build command: `npm install`
 
 Start command: `npm start`
+
+## Sprint 3 Demo Showcase
+
+One Twilio demo number can now showcase Retail, Banking, and Small Business scenarios. See `docs/SPRINT3_DEMO_SHOWCASE.md`. Production routing remains phone-number-to-business when `DEMO_SHOWCASE_MODE` is disabled.

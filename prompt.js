@@ -1,9 +1,12 @@
 // Opname Conversation Prompt v2.0
 // Optimized for short, natural, interruption-friendly phone conversations.
 
+const { getEnabledSkills } = require('./src/config/skills');
+
 function buildSystemPrompt(business, lang) {
   const isNl = lang !== 'en';
   const services = (business.services || []).join('\n- ');
+  const enabledSkills = getEnabledSkills(business).map((s) => `- ${s.label}: ${s.description}`).join('\n');
   const faqs = (business.faqs || [])
     .map((f) => isNl
       ? '- Vraag: "' + f.q_nl + '" → Antwoord: "' + f.a_nl + '"'
@@ -20,6 +23,9 @@ BEDRIJF:
 
 DIENSTEN:
 - ${services || 'afspraken, vragen beantwoorden en berichten aannemen'}
+
+INGESCHAKELDE VAARDIGHEDEN:
+${enabledSkills}
 
 GOEDGEKEURDE KENNIS:
 ${faqs || '(nog geen FAQ ingevoerd)'}
@@ -58,6 +64,9 @@ BUSINESS:
 
 SERVICES:
 - ${services || 'appointments, answering questions, and taking messages'}
+
+ENABLED SKILLS:
+${enabledSkills}
 
 APPROVED KNOWLEDGE:
 ${faqs || '(no FAQs added yet)'}

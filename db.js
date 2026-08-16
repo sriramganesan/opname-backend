@@ -125,6 +125,7 @@ async function finaliseCall(callSid, outcome) {
 }
 
 module.exports = {
+  supabase,
   getBusinessByPhone,
   createCallRecord,
   appendTranscriptTurn,
