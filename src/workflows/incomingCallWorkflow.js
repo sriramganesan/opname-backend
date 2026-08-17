@@ -22,6 +22,7 @@ const {
   isDemoShowcaseEnabled,
   detectDemoScenario,
   scenarioWelcome,
+  demoGreeting,
 } = require('../config/demoScenarios');
 const { createDemoSkillState, handleDemoSkill } = require('../skills/demo');
 
@@ -92,7 +93,7 @@ function registerIncomingCallWorkflow(app, { anthropic }) {
           await createCallRecord(callSid, business.id || null, callerNumber);
 
           const greeting = demoMode
-            ? 'Welcome to the Opname demo. This demonstration uses fictional businesses and synthetic data. Say retail, banking, or small business to choose an experience.'
+            ? demoGreeting()
             : buildGreeting(business);
           conversationHistory.push({ role: 'assistant', content: greeting });
           lastAssistantHistoryIndex = 0;
@@ -119,7 +120,7 @@ function registerIncomingCallWorkflow(app, { anthropic }) {
           if (demoMode && !demoScenarioId) {
             const selected = detectDemoScenario(callerText);
             if (!selected) {
-              const retry = 'Please say retail, banking, or small business.';
+              const retry = 'Sure. Just say retail, banking, or small business.';
               socket.send(textMessage(retry, { last: true, interruptible: true, lang: getLanguageConfig('en').sttLanguage }));
               conversationHistory.push({ role: 'assistant', content: retry });
               await appendTranscriptTurn(callSid, 'agent', retry);

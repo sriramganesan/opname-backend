@@ -38,3 +38,13 @@ test('bank dispute skill collects safe synthetic intake before escalation', () =
   assert.equal(done.escalate, true);
   assert.equal(done.outcome, 'demo_bank_dispute_intake');
 });
+
+
+test('demo router greeting is conversational', () => {
+  const { demoGreeting, scenarioWelcome } = require('../src/config/demoScenarios');
+  assert.match(demoGreeting(), /Hi, welcome to Opname/i);
+  assert.doesNotMatch(demoGreeting(), /demonstration uses fictional businesses/i);
+  assert.match(scenarioWelcome('retail'), /Let.s try retail/i);
+  assert.doesNotMatch(scenarioWelcome('retail'), /selected/i);
+  assert.match(scenarioWelcome('banking'), /fictional data only/i);
+});

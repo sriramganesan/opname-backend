@@ -1,7 +1,7 @@
 {
   "name": "opname-backend",
-  "version": "0.3.1",
-  "description": "Opname AI Voice Assistant \u2014 Sprint 3 Business-Ready SaaS + Demo Showcase",
+  "version": "0.3.4",
+  "description": "Opname AI Voice Assistant \u2014 Sprint 3.4 visible knowledge ingestion + provenance",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

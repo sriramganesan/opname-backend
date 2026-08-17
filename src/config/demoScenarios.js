@@ -85,7 +85,7 @@ function isDemoShowcaseEnabled(calledNumber) {
 }
 
 function demoGreeting() {
-  return 'Welcome to the Opname demo. This demonstration uses fictional businesses and synthetic data. Say retail, banking, or small business to choose an experience.';
+  return 'Hi, welcome to Opname. What would you like to try today: retail, banking, or small business?';
 }
 
 function detectDemoScenario(text) {
@@ -97,9 +97,9 @@ function detectDemoScenario(text) {
 }
 
 function scenarioWelcome(id) {
-  if (id === 'retail') return 'Retail selected. You are now calling Northstar Retail customer support. How can I help?';
-  if (id === 'banking') return 'Banking selected. You are now calling the fictional Northstar Bank demo. Please use only the synthetic demo details I provide. How can I help?';
-  return 'Small business selected. You are now calling Springfield Auto Repair. How can I help?';
+  if (id === 'retail') return 'Great. Let’s try retail. You’ve reached Northstar Retail customer support. How can I help?';
+  if (id === 'banking') return 'Sure. Let’s try banking. You’ve reached the Northstar Bank demo, using fictional data only. How can I help?';
+  return 'Absolutely. Let’s try small business. You’ve reached Springfield Auto Repair. How can I help?';
 }
 
 module.exports = {

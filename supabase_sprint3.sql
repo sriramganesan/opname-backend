@@ -7,3 +7,6 @@ alter table if exists public.businesses add column if not exists knowledge_revie
 alter table if exists public.businesses add column if not exists knowledge_source_url text;
 -- Optional metadata to distinguish real tenants from future demo/test records.
 alter table if exists public.businesses add column if not exists is_demo boolean default false;
+-- Sprint 3.4: source provenance metadata for website/document training.
+alter table if exists public.businesses add column if not exists knowledge_sources jsonb default '[]'::jsonb;
+alter table if exists public.businesses add column if not exists documents jsonb default '[]'::jsonb;
