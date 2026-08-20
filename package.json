@@ -1,6 +1,6 @@
 {
   "name": "opname-backend",
-  "version": "0.3.7",
+  "version": "0.3.8",
   "description": "Opname AI Voice Assistant \u2014 Sprint 3.7 simple onboarding + natural voice polish",
   "main": "server.js",
   "scripts": {

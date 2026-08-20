@@ -38,6 +38,7 @@ function registerIncomingCallWorkflow(app, { anthropic }) {
     let demoMode = false;
     let demoScenarioId = null;
     let demoSkillState = createDemoSkillState();
+    let pendingHandoff = false;
 
     async function beginHumanHandoff(reason = 'caller_requested_human') {
       if (escalated || !business) return;
@@ -116,6 +117,13 @@ function registerIncomingCallWorkflow(app, { anthropic }) {
           app.log.info({ callSid, callerText, lang, demoMode, demoScenarioId }, 'Caller spoke');
           conversationHistory.push({ role: 'user', content: callerText });
           await appendTranscriptTurn(callSid, 'caller', callerText);
+
+          if (pendingHandoff && /\b(yes|yeah|yep|sure|please|okay|ok|go ahead)\b/i.test(callerText)) {
+            pendingHandoff = false;
+            await beginHumanHandoff('caller_confirmed_handoff');
+            return;
+          }
+          if (pendingHandoff && /\b(no|nope|not now|don\'t)\b/i.test(callerText)) pendingHandoff = false;
 
           if (demoMode && !demoScenarioId) {
             const selected = detectDemoScenario(callerText);
@@ -254,6 +262,7 @@ function registerIncomingCallWorkflow(app, { anthropic }) {
           }
 
           app.log.info({ callSid, aiText: aiText.slice(0, 100) }, 'Reply complete');
+          if (/\b(connect|transfer).{0,45}\b(specialist|team member|representative|person|agent)\b/i.test(aiText) && /\b(would you like|can i|shall i)\b/i.test(aiText)) pendingHandoff = true;
           conversationHistory.push({ role: 'assistant', content: aiText });
           lastAssistantHistoryIndex = conversationHistory.length - 1;
           await appendTranscriptTurn(callSid, 'agent', aiText);

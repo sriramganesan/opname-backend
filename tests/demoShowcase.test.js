@@ -48,3 +48,26 @@ test('demo router greeting is conversational', () => {
   assert.doesNotMatch(scenarioWelcome('retail'), /selected/i);
   assert.match(scenarioWelcome('banking'), /fictional data only/i);
 });
+
+test('banking general support can verify and provide balance', () => {
+  const { createDemoSkillState, handleDemoSkill } = require('../src/skills/demo');
+  const s=createDemoSkillState();
+  assert.match(handleDemoSkill('banking','What is my checking balance?',s).text,/1047/);
+  assert.match(handleDemoSkill('banking','1047',s).text,/4,286\.42/);
+});
+
+test('retail general support can answer delivery and refund questions', () => {
+  const { createDemoSkillState, handleDemoSkill } = require('../src/skills/demo');
+  const s=createDemoSkillState();
+  assert.match(handleDemoSkill('retail','Where is my refrigerator?',s).text,/5558/);
+  assert.match(handleDemoSkill('retail','5558',s).text,/out for delivery/i);
+  assert.match(handleDemoSkill('retail','Has my blender refund been processed?',s).text,/89\.00/);
+});
+
+test('SMB general support can retrieve appointment and service status', () => {
+  const { createDemoSkillState, handleDemoSkill } = require('../src/skills/demo');
+  const s=createDemoSkillState();
+  assert.match(handleDemoSkill('smb','When is my appointment?',s).text,/2214/);
+  assert.match(handleDemoSkill('smb','2214',s).text,/August 21/);
+  assert.match(handleDemoSkill('smb','Is my BMW ready?',s).text,/ready for pickup/i);
+});

@@ -85,7 +85,7 @@ function isDemoShowcaseEnabled(calledNumber) {
 }
 
 function demoGreeting() {
-  return 'Hi, thanks for calling Opname. Would you like to try retail, banking, or small business?';
+  return 'Hi, welcome to Opname. Retail, banking, or small business?';
 }
 
 function detectDemoScenario(text) {
@@ -98,7 +98,7 @@ function detectDemoScenario(text) {
 
 function scenarioWelcome(id) {
   if (id === 'retail') return 'You’ve reached Northstar Retail customer support. How can I help?';
-  if (id === 'banking') return 'You’ve reached Northstar Bank customer support. This preview uses fictional data only. How can I help?';
+  if (id === 'banking') return 'Northstar Bank. How can I help?';
   return 'You’ve reached Springfield Auto Repair. How can I help?';
 }
 
