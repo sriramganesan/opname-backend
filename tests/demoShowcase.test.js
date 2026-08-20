@@ -42,9 +42,9 @@ test('bank dispute skill collects safe synthetic intake before escalation', () =
 
 test('demo router greeting is conversational', () => {
   const { demoGreeting, scenarioWelcome } = require('../src/config/demoScenarios');
-  assert.match(demoGreeting(), /Hi, welcome to Opname/i);
+  assert.match(demoGreeting(), /Hi, (welcome to|thanks for calling) Opname/i);
   assert.doesNotMatch(demoGreeting(), /demonstration uses fictional businesses/i);
-  assert.match(scenarioWelcome('retail'), /Let.s try retail/i);
+  assert.match(scenarioWelcome('retail'), /Northstar Retail customer support/i);
   assert.doesNotMatch(scenarioWelcome('retail'), /selected/i);
   assert.match(scenarioWelcome('banking'), /fictional data only/i);
 });

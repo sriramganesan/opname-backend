@@ -22,7 +22,7 @@ const LANGUAGE_CONFIGS = {
     ttsVoice: 'en-US-Journey-F',
     interruptSensitivity: 'low',
     hints: 'oil change,tire rotation,brake inspection,emissions,APK,appointment,schedule,estimate,repair,diagnostic,alignment,transmission,engine,filter,coolant,battery,warranty',
-    transferLine: 'Of course. I’ll connect you with a team member now. One moment, please.',
+    transferLine: 'I can help with that. Let me connect you with a team member. One moment, please.',
     transferUnavailable: 'I’m sorry, no one is available right now. The team will follow up as soon as possible. Thanks for calling.',
     technicalIssue: 'Sorry, there’s a technical issue at the moment. Please try again in a moment.',
     repeatPrompt: 'Sorry, could you say that once more?',
@@ -36,11 +36,11 @@ function getLanguageConfig(lang) {
 function buildGreeting(business) {
   const lang = business.language || 'nl';
   if (lang === 'en') {
-    return 'Good afternoon, you’ve reached ' + business.name + '. This is ' +
+    return 'Thanks for calling ' + business.name + '. This is ' +
       (business.agent_name || 'Sarah') + '. How can I help?';
   }
-  return 'Goedemiddag, u spreekt met ' + (business.agent_name || 'Eva') +
-    ' van ' + business.name + '. Waarmee kan ik u helpen?';
+  return 'Bedankt voor het bellen met ' + business.name + '. U spreekt met ' +
+    (business.agent_name || 'Eva') + '. Waarmee kan ik u helpen?';
 }
 
 module.exports = { LANGUAGE_CONFIGS, getLanguageConfig, buildGreeting };

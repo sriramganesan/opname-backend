@@ -1,6 +1,8 @@
 const { requireUser } = require('../lib/auth');
 const { fetchWebsiteBundle } = require('../lib/website');
 const { buildSystemPrompt } = require('../../prompt');
+const { escapeXml } = require('../utils/xml');
+const { isHumanEscalationRequest } = require('../utils/conversation');
 
 function extractJson(text) {
   const cleaned = text.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
@@ -71,11 +73,60 @@ module.exports = async function platformApiRoutes(app) {
         system: buildSystemPrompt(business, language),
         messages: safeMessages,
       });
-      const text = response.content?.find((b) => b.type === 'text')?.text || '';
-      return { text };
+      const rawText = response.content?.find((b) => b.type === 'text')?.text || '';
+      const lastUserText = safeMessages.filter((m) => m.role === 'user').at(-1)?.content || '';
+      const wantsHandoff = isHumanEscalationRequest(lastUserText, language) || /\[?escalate_to_human\]?/i.test(rawText);
+      const cleanText = rawText.replace(/\[?escalate_to_human\]?/ig, '').trim();
+      return {
+        text: wantsHandoff
+          ? (language === 'nl'
+              ? 'Ik heb de context. Ik verbind u nu met een medewerker.'
+              : 'I have the context. I’m connecting you with a specialist now.')
+          : cleanText,
+        action: wantsHandoff ? 'escalate_to_human' : null,
+      };
     } catch (error) {
       request.log.error({ err: error }, 'test conversation failed');
       return reply.code(500).send({ error: 'Unable to generate a test response' });
     }
   });
+
+  app.post('/api/test-escalation', async (request, reply) => {
+    const user = await requireUser(request, reply);
+    if (!user) return;
+
+    const { business = {}, messages = [] } = request.body || {};
+    const to = String(business.owner_phone || process.env.OWNER_PHONE || '').trim();
+    const from = String(process.env.TWILIO_PHONE_NUMBER || '').trim();
+    if (!/^\+[1-9]\d{7,14}$/.test(to)) {
+      return reply.code(400).send({ error: 'A valid escalation phone number is required' });
+    }
+    if (!/^\+[1-9]\d{7,14}$/.test(from)) {
+      return reply.code(500).send({ error: 'Twilio calling number is not configured' });
+    }
+
+    const customerTurns = messages
+      .filter((m) => m.role !== 'assistant')
+      .slice(-4)
+      .map((m) => String(m.content || m.text || '').replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
+    const context = customerTurns.join('. ').slice(0, 520) || 'The customer requested a human specialist.';
+    const businessName = String(business.name || 'Opname customer service').slice(0, 120);
+    const handoffMessage = `Opname handoff from ${businessName}. A customer is requesting a specialist. Context: ${context}.`;
+    const twiml = `<?xml version="1.0" encoding="UTF-8"?><Response><Say>${escapeXml(handoffMessage)}</Say><Pause length="1"/><Say>Please continue the customer follow-up from the Opname workspace.</Say></Response>`;
+
+    try {
+      const call = await app.clients.twilioClient.calls.create({ to, from, twiml });
+      request.log.info({ callSid: call.sid, to, businessName }, 'portal human handoff initiated');
+      return {
+        status: 'calling',
+        call_sid: call.sid,
+        destination: to.slice(0, 3) + '••••' + to.slice(-4),
+      };
+    } catch (error) {
+      request.log.error({ err: error }, 'portal human handoff failed');
+      return reply.code(502).send({ error: error.message || 'Unable to place escalation call' });
+    }
+  });
+
 };
