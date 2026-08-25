@@ -1,6 +1,6 @@
 const DEMO_HUB = Object.freeze({
   id: null,
-  name: 'Opname Demo',
+  name: 'Opname Customer Engagement Showcase',
   agent_name: 'Sarah',
   language: 'en',
   country: 'US',
@@ -8,7 +8,7 @@ const DEMO_HUB = Object.freeze({
   services: [],
   faqs: [],
   enabled_skills: ['business_info', 'faq', 'caller_intake', 'human_handoff'],
-  custom_instructions: 'Demo hub only. Route the caller to a demo scenario.',
+  custom_instructions: 'Route the caller to the selected customer-engagement scenario. Once selected, stay in character for that business.',
 });
 
 const DEMO_SCENARIOS = Object.freeze({
@@ -26,9 +26,9 @@ const DEMO_SCENARIOS = Object.freeze({
       address: 'Online and nationwide retail support',
       services: ['Order support', 'Returns and refunds', 'Delivery issues', 'Product support'],
       enabled_skills: ['business_info', 'faq', 'caller_intake', 'human_handoff'],
-      custom_instructions: 'This is a fictional retail demonstration. Never claim to access a real retailer or real customer account.',
+      custom_instructions: 'Act as Northstar Retail customer support. Use only the provided sample customer, order, policy, and workflow data. Never invent account or order information.',
       faqs: [
-        { q_en: 'What is the return window?', a_en: 'Most demo purchases may be returned within 30 days when eligible.' },
+        { q_en: 'What is the return window?', a_en: 'Most eligible purchases may be returned within 30 days.' },
         { q_en: 'Can damaged items be returned?', a_en: 'Yes. Damaged-delivery claims are routed through the return intake flow for review.' },
       ],
     },
@@ -43,14 +43,13 @@ const DEMO_SCENARIOS = Object.freeze({
       language: 'en',
       country: 'US',
       owner_phone: process.env.OWNER_PHONE,
-      hours: 'Demo customer support is available 24 hours a day.',
-      address: 'Fictional banking demonstration',
+      hours: 'Customer support is available 24 hours a day.',
+      address: 'Northstar Bank customer service',
       services: ['Transaction dispute intake', 'Card support', 'Account questions', 'Fraud-team handoff'],
       enabled_skills: ['business_info', 'faq', 'caller_intake', 'human_handoff'],
-      custom_instructions: 'This is a fictional banking demonstration using synthetic data only. Never request a full account number, PIN, password, SSN, CVV, or other sensitive credential.',
+      custom_instructions: 'Act as Northstar Bank customer service. Use only the provided sample customer and account data. Never request a full account number, PIN, password, SSN, CVV, or other sensitive credential. Never invent banking information.',
       faqs: [
-        { q_en: 'Is this a real bank?', a_en: 'No. This is an Opname demonstration using fictional Northstar Bank data.' },
-        { q_en: 'Can you dispute a transaction?', a_en: 'The demo can collect the information a fraud specialist would need and then hand off the call.' },
+        { q_en: 'Can you dispute a transaction?', a_en: 'I can collect the information a fraud specialist needs and connect you when specialist review is required.' },
       ],
     },
   },
@@ -68,10 +67,10 @@ const DEMO_SCENARIOS = Object.freeze({
       address: '123 Main Street, Springfield',
       services: ['Oil changes', 'Tire rotation', 'Brake inspection', 'Diagnostics', 'Repair estimates'],
       enabled_skills: ['business_info', 'faq', 'caller_intake', 'human_handoff'],
-      custom_instructions: 'This is a fictional small-business demonstration.',
+      custom_instructions: 'Act as Springfield Auto Repair customer service. Use only the provided customer, vehicle, appointment, service, and policy data. Never invent customer information.',
       faqs: [
-        { q_en: 'How much is an oil change?', a_en: 'A standard demo oil change is $49.99 including the filter.' },
-        { q_en: 'How long does an oil change take?', a_en: 'About 30 to 45 minutes in this demonstration.' },
+        { q_en: 'How much is an oil change?', a_en: 'A standard oil change is $49.99 including the filter.' },
+        { q_en: 'How long does an oil change take?', a_en: 'About 30 to 45 minutes.' },
       ],
     },
   },
@@ -85,7 +84,7 @@ function isDemoShowcaseEnabled(calledNumber) {
 }
 
 function demoGreeting() {
-  return 'Hi, welcome to Opname. Retail, banking, or small business?';
+  return 'Welcome to Opname, our AI customer engagement platform. You can experience retail, banking, or small-business customer support. Which would you like to try?';
 }
 
 function detectDemoScenario(text) {

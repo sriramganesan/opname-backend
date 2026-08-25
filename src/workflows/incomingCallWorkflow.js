@@ -128,7 +128,7 @@ function registerIncomingCallWorkflow(app, { anthropic }) {
           if (demoMode && !demoScenarioId) {
             const selected = detectDemoScenario(callerText);
             if (!selected) {
-              const retry = 'Sure. Just say retail, banking, or small business.';
+              const retry = 'Please choose retail, banking, or small business.';
               socket.send(textMessage(retry, { last: true, interruptible: true, lang: getLanguageConfig('en').sttLanguage }));
               conversationHistory.push({ role: 'assistant', content: retry });
               await appendTranscriptTurn(callSid, 'agent', retry);

@@ -22,18 +22,18 @@ function handleBankDispute(text, state) {
     if (!isBankDisputeIntent(value)) return null;
     state.active = true;
     state.step = 'last4';
-    return { text: 'I can help collect the dispute details. For this fictional demo only, what are the last four digits of the demo card?' };
+    return { text: 'I can help with that. For security, what are the last four digits of the card?' };
   }
 
   if (state.step === 'last4') {
     const match = value.match(/\b\d{4}\b/);
-    if (!match) return { text: 'Please give only the four synthetic demo digits. Try 4821 for the showcase.' };
+    if (!match) return { text: 'Please provide the last four digits of the card.' };
     state.last4 = match[0];
     state.step = 'transaction';
     if (state.last4 === '4821') {
-      return { text: 'I found demo card ending 4821. Which transaction is the issue: 679 dollars at XYZ Electronics, 428 dollars at Delta Airlines, or another charge?' };
+      return { text: 'I found the card ending 4821. Which transaction is the issue: 679 dollars at XYZ Electronics, 428 dollars at Delta Airlines, or another charge?' };
     }
-    return { text: 'I found the synthetic demo card. Tell me the merchant or amount of the transaction you want to dispute.' };
+    return { text: 'I found the card. Tell me the merchant or amount of the transaction you want to dispute.' };
   }
 
   if (state.step === 'transaction') {
@@ -66,7 +66,7 @@ function handleBankDispute(text, state) {
     else return { text: 'Did you authorize anyone else to use the card?' };
     state.step = 'complete';
     return {
-      text: 'I have captured the transaction, merchant recognition, card possession, and authorized-user details. This fictional dispute now needs a fraud specialist. I have captured the intake details for the handoff.',
+      text: 'I have captured the transaction, merchant recognition, card possession, and authorized-user details. This dispute needs specialist review. I have the details ready for the handoff.',
       escalate: true,
       reason: 'demo_bank_dispute_ready',
       outcome: 'demo_bank_dispute_intake',

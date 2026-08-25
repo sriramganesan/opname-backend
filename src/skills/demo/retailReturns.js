@@ -27,7 +27,7 @@ function handleRetailReturn(text, state) {
     else if (containsAny(lower, ['store', 'in store', 'shop'])) state.channel = 'store';
     else return { text: 'Was it purchased online or in a store?' };
     state.step = 'order';
-    return { text: 'Got it. What is the demo order number?' };
+    return { text: 'Got it. What is the order number?' };
   }
 
   if (state.step === 'order') {
@@ -35,9 +35,9 @@ function handleRetailReturn(text, state) {
     state.orderNumber = match ? match[0] : value;
     state.step = 'reason';
     if (state.orderNumber === '839201') {
-      return { text: 'I found demo order 839201 for a Samsung 65 inch television, delivered August 8 for 899 dollars. What is the reason for the return?' };
+      return { text: 'I found order 839201 for a Samsung 65 inch television, delivered August 8 for 899 dollars. What is the reason for the return?' };
     }
-    return { text: 'I found the synthetic demo order. Is the item damaged, defective, or simply no longer wanted?' };
+    return { text: 'I found the order. Is the item damaged, defective, or simply no longer wanted?' };
   }
 
   if (state.step === 'reason') {
@@ -54,7 +54,7 @@ function handleRetailReturn(text, state) {
     else return { text: 'Would you prefer a replacement or a refund?' };
     state.step = 'complete';
     return {
-      text: `I have the order, return reason, and your ${state.resolution} preference. This demo return requires specialist approval. I have everything the specialist needs.`,
+      text: `I have the order, return reason, and your ${state.resolution} preference. This return requires specialist approval. I have everything the specialist needs.`,
       escalate: true,
       reason: 'demo_retail_return_ready',
       outcome: 'demo_retail_return_intake',
